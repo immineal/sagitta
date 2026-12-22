@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+build/
+dist/
+*.bak
+*.tmp
+font.before-*.json
+tools/seed_from_logo.py

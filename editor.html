@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glyph editor</title>
+<style>
+  :root { --bg:#f4f3ef; --panel:#fbfaf7; --line:#dedbd2; --ink:#1b1b1b; --muted:#8a877e; --acc:#d9480f; --sel:#1971c2; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display:grid; grid-template-columns: 252px 1fr; grid-template-rows: 44px 1fr 190px; height:100vh; }
+  header { grid-column: 1 / 3; display:flex; align-items:center; gap:6px; padding:0 10px;
+    border-bottom:1px solid var(--line); background:var(--panel); }
+  header .sep { width:1px; height:22px; background:var(--line); margin:0 4px; }
+  header .grow { flex:1; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:6px; padding:4px 9px; cursor:pointer; color:var(--ink); }
+  button:hover { border-color:#bbb; }
+  button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  button.primary { background:var(--acc); color:#fff; border-color:var(--acc); }
+  button kbd { font:10px ui-monospace, monospace; opacity:.55; margin-left:4px; }
+  input, select, textarea { font:inherit; border:1px solid var(--line); border-radius:5px; padding:3px 6px; background:#fff; color:var(--ink); }
+  #family { width:150px; font-weight:600; }
+  #status { color:var(--muted); min-width:0; flex:0 1 auto; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  header button { white-space:nowrap; flex:none; }
+  #status.err { color:#c92a2a; }
+
+  aside { border-right:1px solid var(--line); background:var(--panel); overflow-y:auto; padding:8px; grid-row: 2 / 4; }
+  #glyphs { display:grid; grid-template-columns: repeat(5, 1fr); gap:4px; }
+  .cell { position:relative; aspect-ratio: 1 / 1.25; border:1px solid var(--line); border-radius:5px; background:#fff; cursor:pointer; overflow:hidden; }
+  .cell canvas { width:100%; height:100%; display:block; }
+  .cell span { position:absolute; left:3px; top:1px; font-size:10px; color:var(--muted); }
+  .cell.empty span { left:0; right:0; top:28%; text-align:center; font-size:18px; color:#cfccc3; }
+  .cell.cur { outline:2px solid var(--acc); outline-offset:-1px; }
+  .cell .rv { position:absolute; left:auto; top:auto; right:3px; bottom:3px; width:14px; height:14px; box-sizing:border-box; border-radius:3px;
+    border:1px solid #cfccc3; background:#fff; color:#fff; font-size:10px; line-height:12px; text-align:center; cursor:pointer; }
+  .cell .rv:hover { border-color:#2f9e44; }
+  .cell.ok { background:#eef8f0; }
+  .cell.stale { background:#fff4e0; }
+  .cell.ok .rv { background:#2f9e44; border-color:#2f9e44; }
+  .cell.stale .rv { background:#f08c00; border-color:#f08c00; }
+  .cell.hide { display:none; }
+  #revbar { display:flex; align-items:center; gap:8px; margin:0 0 8px; font-size:12px; color:var(--muted); }
+  #revbar label { display:flex; align-items:center; gap:4px; margin-left:auto; cursor:pointer; }
+  #revrow { margin-bottom:6px; }
+  #revrow .st { font-weight:600; }
+  #revrow .st.ok { color:#2f9e44; } #revrow .st.stale { color:#f08c00; }
+  #addrow { display:flex; gap:4px; margin:8px 0 2px; }
+  #addrow input { flex:1; min-width:0; }
+
+  main { position:relative; overflow:hidden; }
+  #cv { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+  #info { position:absolute; right:14px; top:10px; text-align:right; pointer-events:none; color:var(--muted); }
+  #info b { color:var(--ink); font-size:22px; font-weight:600; margin-right:8px; }
+  #comp { position:absolute; right:14px; top:44px; text-align:right; color:var(--muted); font-size:12px; }
+  #comp input { width:4.2em; font:inherit; padding:1px 3px; margin-left:2px; }
+  #comp button { font:inherit; padding:1px 8px; margin-left:6px; }
+  #comp .row { margin-top:4px; }
+  #readout { position:absolute; left:12px; bottom:10px; pointer-events:none; color:var(--muted); font: 12px ui-monospace, monospace; }
+  #help { position:absolute; right:12px; bottom:10px; color:var(--muted); font-size:11.5px; text-align:right; pointer-events:none; line-height:1.55; }
+
+  footer { border-top:1px solid var(--line); background:var(--panel); display:grid; grid-template-columns: 260px 1fr; min-height:0; }
+  #ptext { border:none; border-right:1px solid var(--line); border-radius:0; resize:none; padding:10px; background:transparent; }
+  #pwrap { position:relative; overflow:auto; }
+  #pv { display:block; }
+  #pctl { position:absolute; right:8px; top:6px; display:flex; gap:8px; align-items:center; color:var(--muted); }
+  #compiled { padding:14px; white-space:pre; color:var(--ink); line-height:1.25; display:none; }
+  #pwrap.built #compiled { display:block; } #pwrap.built #pv { display:none; }
+
+  dialog { border:1px solid var(--line); border-radius:10px; padding:16px 18px; background:var(--panel); color:var(--ink); }
+  dialog h3 { margin:0 0 10px; }
+  dialog .grid { display:grid; grid-template-columns: auto 90px auto; gap:6px 10px; align-items:center; }
+  dialog .grid input, dialog .grid select { width:90px; }
+  dialog .note { color:var(--muted); font-size:12px; }
+  dialog .warn { color:#c92a2a; font-size:12px; min-height:16px; margin-top:8px; }
+  dialog menu { display:flex; justify-content:flex-end; gap:6px; padding:0; margin:12px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <input id="family" title="Font family name">
+  <span class="sep"></span>
+  <button data-tool="select" title="Select / move (V)">Select<kbd>V</kbd></button>
+  <button data-tool="line" title="Line: drag between grid points; click = dot (L)">Line<kbd>L</kbd></button>
+  <button data-tool="arc" title="Arc: press on the centre, drag around like a compass (A)">Arc<kbd>A</kbd></button>
+  <span class="sep"></span>
+  <button id="bUndo" title="Undo (Ctrl+Z)">↶</button>
+  <button id="bRedo" title="Redo (Ctrl+Shift+Z)">↷</button>
+  <button id="bFlipH" title="Flip selection horizontally (F)">⇋</button>
+  <button id="bFlipV" title="Flip selection vertically (Shift+F)">⇵</button>
+  <button id="bRot" title="Rotate selection 90° (R, Shift+R the other way)">⟲</button>
+  <button id="bClear" title="Delete all strokes of this glyph">Clear</button>
+  <span class="grow"></span>
+  <span id="status"></span>
+  <button id="bSettings">Settings</button>
+  <button id="bExport" title="Download font.json">Save JSON</button>
+  <button id="bImport" title="Load a font.json">Load JSON</button>
+  <button id="bBuild" class="primary" title="Compile OTF / TTF / WOFF2 (Ctrl+B)">Build font</button>
+  <input id="fileIn" type="file" accept=".json,application/json" hidden>
+</header>
+
+<aside>
+  <div id="revbar"><span id="revcount"></span><label><input type="checkbox" id="onlyOpen">only unreviewed</label></div>
+  <div id="glyphs"></div>
+  <div id="addrow"><input id="addIn" placeholder="add characters…" maxlength="40"><button id="addBtn">Add</button></div>
+</aside>
+
+<main>
+  <canvas id="cv"></canvas>
+  <div id="info"></div>
+  <div id="comp"></div>
+  <div id="readout"></div>
+  <div id="help">
+    drag = draw · right-click = delete stroke · Shift = 0/45/90° lines<br>
+    Select: click / Shift-click / box · drag moves · drag a line's end · arrows nudge<br>
+    selected arc: [ ] turn · − = shorter / longer · Ctrl+C/V across glyphs<br>
+    wheel = zoom · Space/middle-drag = pan · 0 = fit · Tab / Shift-Tab = next glyph
+  </div>
+</main>
+
+<footer>
+  <textarea id="ptext" spellcheck="false"></textarea>
+  <div id="pwrap">
+    <div id="pctl"><select id="pmode" title="live = your drawing; built = the compiled font file (switches back to live when you edit)"><option value="live">live drawing</option><option value="built">built font</option></select>
+      size <input id="psize" type="range" min="12" max="160" value="56"></div>
+    <canvas id="pv"></canvas>
+    <div id="compiled"></div>
+  </div>
+</footer>
+
+<dialog id="dlg">
+  <h3>Font settings</h3>
+  <div class="grid">
+    <label>Grid step</label><input id="s_step" type="number" min="1" step="1"><span class="note">font units (1000 per em)</span>
+    <label>Circle radius</label><input id="s_radius" type="number" min="1" step="1"><span class="note" id="n_radius"></span>
+    <label>Line thickness</label><input id="s_thickness" type="number" min="1" step="1"><span class="note" id="n_thick"></span>
+    <label>Line ends</label><select id="s_cap"><option value="round">round</option><option value="butt">flat</option><option value="square">square</option></select><span class="note">same for every stroke</span>
+    <label>Ascender</label><input id="s_ascender" type="number" step="1"><span class="note">grid steps</span>
+    <label>Cap height</label><input id="s_capHeight" type="number" step="1"><span class="note">grid steps</span>
+    <label>x-height</label><input id="s_xHeight" type="number" step="1"><span class="note">grid steps</span>
+    <label>Descender</label><input id="s_descender" type="number" step="1"><span class="note">grid steps (negative)</span>
+    <label>Letter gap</label><input id="s_spacing" type="number" min="0" step="1"><span class="note" id="n_spacing"></span>
+    <label>Space width</label><input id="s_space" type="number" min="0" step="1"><span class="note">grid steps</span>
+  </div>
+  <p class="note">Every pair of neighbouring letters has exactly this gap between their ink (no kerning).<br>
+  Strokes are stored in grid steps, so changing the radius changes every arc you have already drawn.</p>
+  <div class="warn" id="s_warn"></div>
+  <menu><button id="s_cancel">Cancel</button><button id="s_ok" class="primary">Apply</button></menu>
+</dialog>
+
+<script>
+"use strict";
+// ---------- data ----------
+const DEFAULT_CHARS =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?'\"-–—()[]{}/\\&@#%+*=<>_|~$€^`°";
+const DEFAULT_FONT = () => ({
+  family: "Untitled Line",
+  version: "1.000",
+  params: { step: 25, radius: 7, thickness: 60, cap: "round",
+            ascender: 28, capHeight: 28, xHeight: 14, descender: -14, space: 12, spacing: 60 },
+  order: [...DEFAULT_CHARS],
+  glyphs: {},
+});
+let font = DEFAULT_FONT();
+let cur = "a";
+let sel = new Set();           // indices into current glyph's strokes
+let tool = "line";
+let clipboard = [];
+const undoStack = [], redoStack = [];
+const P = () => font.params;
+const strokes = () => { const gl = (font.glyphs[cur] ??= { strokes: [] }); return gl.strokes ??= []; };
+const isMark = ch => /^\p{Mn}$/u.test(ch);
+const comps = ch => font.glyphs[ch]?.components || [];
+const hasInk = ch => { const gl = font.glyphs[ch]; return !!gl && ((gl.strokes?.length || 0) + comps(ch).length > 0); };
+// A glyph can be built from other glyphs: components [{g, dx?, dy?}], each one's strokes moved by
+// (dx, dy) grid steps. Without dx, a component after the first is centred on the first one's ink,
+// to the nearest half step. Mirrors Glyphs in build.py.
+const halfRound = v => Math.floor(v * 2 + 0.5 + 1e-6) / 2;
+function boxSteps(list) { const b = inkBox(list), g = P().step; return b && { x0: b.x0 / g, y0: b.y0 / g, x1: b.x1 / g, y1: b.y1 / g }; }
+function componentStrokes(ch, stack = []) {
+  if (stack.includes(ch)) return [];
+  const out = []; let base = null;
+  comps(ch).forEach((c, i) => {
+    let sub = allStrokes(c.g, [...stack, ch]); if (!sub.length) return;
+    let dx = c.dx, dy = c.dy || 0;
+    if (dx == null) {
+      dx = 0;
+      if (base) { const m = boxSteps(sub); dx = halfRound((base.x0 + base.x1) / 2 - (m.x0 + m.x1) / 2); }
+    }
+    sub = sub.map(s => translate(s, dx, dy));
+    if (!base) base = boxSteps(sub);
+    out.push(...sub);
+  });
+  return out;
+}
+function allStrokes(ch, stack = []) { return [...componentStrokes(ch, stack), ...(font.glyphs[ch]?.strokes || [])]; }
+// ---------- review ----------
+// font.reviewed[ch] = fingerprint of the glyph's full stroke list when it was approved. Any later change
+// to the glyph, or to a glyph it is built from, changes the fingerprint, so the approval lapses ("stale").
+function fingerprint(ch) {
+  const txt = allStrokes(ch).map(t => t.t === "line" ? `L${t.a[0]},${t.a[1]},${t.b[0]},${t.b[1]}`
+                                                     : `A${t.c[0]},${t.c[1]},${t.a},${t.s}`).join(";");
+  let h = 0x811c9dc5;                       // FNV-1a, 32 bit
+  for (let i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+const revState = {};                        // ch -> "ok" | "stale" | "none", refreshed in updateCell
+function reviewState(ch) {
+  const r = font.reviewed?.[ch];
+  return !r ? "none" : r === fingerprint(ch) ? "ok" : "stale";
+}
+function setReviewed(ch, on) {
+  font.reviewed ??= {};
+  if (on) font.reviewed[ch] = fingerprint(ch); else delete font.reviewed[ch];
+  updateCell(ch); updateInfo();
+  clearTimeout(saveTimer); pendingSave = true; setStatus("unsaved…"); saveTimer = setTimeout(save, 400);
+}
+function nextOpen(from) {
+  const o = font.order, i0 = o.indexOf(from);
+  for (let k = 1; k <= o.length; k++) { const ch = o[(i0 + k) % o.length]; if (revState[ch] !== "ok") return ch; }
+  return null;
+}
+function updateRevBar() {
+  const n = font.order.length, ok = font.order.filter(ch => revState[ch] === "ok").length;
+  const stale = font.order.filter(ch => revState[ch] === "stale").length;
+  $("revcount").textContent = `reviewed ${ok} / ${n}` + (stale ? ` · ${stale} changed since` : "");
+}
+const clone = o => JSON.parse(JSON.stringify(o));
+
+// ---------- geometry (grid units, y up) ----------
+const Q = Math.PI / 2;
+function arcEnds(s) {
+  const r = P().radius, a0 = s.a * Q, a1 = (s.a + s.s) * Q;
+  return [[s.c[0] + r * Math.cos(a0), s.c[1] + r * Math.sin(a0)],
+          [s.c[0] + r * Math.cos(a1), s.c[1] + r * Math.sin(a1)]];
+}
+function keyPoints(s) {           // points whose bbox = centerline bbox
+  if (s.t === "line") return [s.a, s.b];
+  const r = P().radius, pts = [];
+  for (let k = 0; k <= s.s; k++) {
+    const q = s.a + k;
+    pts.push([s.c[0] + r * Math.round(Math.cos(q * Q)), s.c[1] + r * Math.round(Math.sin(q * Q))]);
+  }
+  return pts;
+}
+// ---- flat ends: the same two rules as build.py ----
+// 1. a line's flat end is cut along the grid: horizontally on steep lines, vertically on flat ones
+// 2. where exactly two flat ends meet at an angle, their outer corner is filled (miter, else bevel)
+function flatOff(a, b, h) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+  return Math.abs(dy) >= Math.abs(dx) ? [h * L / Math.abs(dy), 0] : [0, h * L / Math.abs(dx)];
+}
+// sq: end points cut square to the stroke (joined diagonal ends), the others are cut along the grid
+function linePoly(s, h, sq = []) {
+  const o = flatOff(s.a, s.b, h), L = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+  let n = [-(s.b[1] - s.a[1]) / L * h, (s.b[0] - s.a[0]) / L * h];
+  if (n[0] * o[0] + n[1] * o[1] < 0) n = [-n[0], -n[1]];
+  const isSq = q => sq.some(t => Math.hypot(q[0] - t[0], q[1] - t[1]) < 1e-6);
+  const oa = isSq(s.a) ? n : o, ob = isSq(s.b) ? n : o;
+  return [[s.a[0] + oa[0], s.a[1] + oa[1]], [s.b[0] + ob[0], s.b[1] + ob[1]],
+          [s.b[0] - ob[0], s.b[1] - ob[1]], [s.a[0] - oa[0], s.a[1] - oa[1]]];
+}
+function strokeEnds(s, h) {            // grid units: {p, u (into the stroke), c: two corners of the cut}
+  if (s.t === "line") {
+    const L = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+    if (L < 1e-9) return [];
+    const o = flatOff(s.a, s.b, h), u = [(s.b[0] - s.a[0]) / L, (s.b[1] - s.a[1]) / L];
+    const cs = p => [[p[0] + o[0], p[1] + o[1]], [p[0] - o[0], p[1] - o[1]]];
+    const axis = s.a[0] === s.b[0] || s.a[1] === s.b[1];
+    return [{ p: s.a, u, c: cs(s.a), axis }, { p: s.b, u: [-u[0], -u[1]], c: cs(s.b), axis }];
+  }
+  if (s.s >= 4) return [];
+  const r = P().radius;
+  return [[s.a, 1], [s.a + s.s, -1]].map(([q, sg]) => {
+    const c = [Math.round(Math.cos(q * Q)), Math.round(Math.sin(q * Q))];
+    const p = [s.c[0] + r * c[0], s.c[1] + r * c[1]];
+    return { p, u: [-c[1] * sg, c[0] * sg], c: [[p[0] + h * c[0], p[1] + h * c[1]], [p[0] - h * c[0], p[1] - h * c[1]]], axis: true };
+  });
+}
+// Where exactly two flat ends meet at an angle (same rules as joints() in build.py):
+//  - a diagonal meeting a grid-aligned stroke at an acute angle is trimmed to that stroke's end (Z, 7)
+//  - nothing when two diagonals' cuts form one straight edge (v on the baseline, ^): a flat tip
+//  - otherwise joined like one path: a diagonal's end is cut square to the stroke (so its cut cannot
+//    stick out past the joint) and the outer corner is filled: miter, bevel past the limit (e, s, ?, &)
+function joints(list, h) {
+  const groups = new Map();
+  list.forEach((s, i) => { for (const e of strokeEnds(s, h)) {
+    const k = e.p[0].toFixed(6) + "," + e.p[1].toFixed(6);
+    if (!groups.has(k)) groups.set(k, []); groups.get(k).push({ ...e, i });
+  } });
+  const wedges = [], clips = new Map(), squares = new Map(), dot = (v, w) => v[0] * w[0] + v[1] * w[1];
+  for (const ends of groups.values()) {
+    if (ends.length !== 2) continue;
+    const [{ p, u: u1, c: c1, axis: ax1, i: i1 }, { u: u2, c: c2, axis: ax2, i: i2 }] = ends;
+    const cross = u1[0] * u2[1] - u1[1] * u2[0];
+    if (Math.abs(cross) < 1e-9) continue;
+    if (ax1 !== ax2 && dot(u1, u2) > 0) {
+      const [diag, au] = ax1 ? [i2, u1] : [i1, u2];
+      if (!clips.has(diag)) clips.set(diag, []); clips.get(diag).push([p, au]);
+      continue;
+    }
+    const pick = (cs, u) => cs.reduce((m, c) => dot([c[0] - p[0], c[1] - p[1]], u) < dot([m[0] - p[0], m[1] - p[1]], u) ? c : m);
+    let e1 = pick(c1, u2), e2 = pick(c2, u1);
+    if (!ax1 && !ax2 && Math.abs((e1[0] - p[0]) * (e2[1] - p[1]) - (e1[1] - p[1]) * (e2[0] - p[0])) < 1e-6) continue;
+    const square = (i, u) => {
+      if (!squares.has(i)) squares.set(i, []); squares.get(i).push(p);
+      return [[p[0] - u[1] * h, p[1] + u[0] * h], [p[0] + u[1] * h, p[1] - u[0] * h]];
+    };
+    if (!ax1) e1 = pick(square(i1, u1), u2);
+    if (!ax2) e2 = pick(square(i2, u2), u1);
+    const d = [e2[0] - e1[0], e2[1] - e1[1]], det = -cross;
+    const t = (-d[0] * u2[1] + u2[0] * d[1]) / det, sp = (u1[0] * d[1] - u1[1] * d[0]) / det;
+    const m = [e1[0] + t * u1[0], e1[1] + t * u1[1]];
+    wedges.push(t > 1e-9 || sp > 1e-9 || Math.hypot(m[0] - p[0], m[1] - p[1]) > 4 * h ? [p, e1, e2] : [p, e1, m, e2]);
+  }
+  return { wedges, clips, squares };
+}
+function clipHalf(pts, p, u) {          // keep where dot(x - p, u) >= 0 (convex polygon)
+  const out = [], f = q => (q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1];
+  pts.forEach((a, k) => {
+    const b = pts[(k + 1) % pts.length], fa = f(a), fb = f(b);
+    if (fa >= 0) out.push(a);
+    if ((fa >= 0) !== (fb >= 0)) { const t = fa / (fa - fb); out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]); }
+  });
+  return out;
+}
+function trimmedLinePoly(s, h, cl, sq) { let pts = linePoly(s, h, sq || []); for (const [p, u] of cl || []) pts = clipHalf(pts, p, u); return pts; }
+
+// ink bbox in font units, exact for all three cap styles
+function inkBox(list) {
+  const p = P(), g = p.step, h = p.thickness / 2, R = p.radius * g;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  const J = p.cap === "butt" ? joints(list, h / g) : { wedges: [], clips: new Map(), squares: new Map() };
+  for (const [idx, s] of list.entries()) {
+    if (s.t === "line") {
+      const ax = s.a[0] * g, ay = s.a[1] * g, bx = s.b[0] * g, by = s.b[1] * g;
+      const L = Math.hypot(bx - ax, by - ay);
+      if (p.cap === "butt" && L >= 1e-9) {
+        for (const [x, y] of trimmedLinePoly(s, h / g, J.clips.get(idx), J.squares.get(idx))) add(x * g, y * g);
+      } else if (p.cap === "round" || L < 1e-9) {
+        for (const [x, y] of [[ax, ay], [bx, by]]) { add(x - h, y - h); add(x + h, y + h); }
+      } else {
+        const ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy * h, ny = ux * h;
+        const e = p.cap === "square" ? h : 0;
+        for (const [x, y, sgn] of [[ax, ay, -1], [bx, by, 1]]) {
+          add(x + sgn * ux * e + nx, y + sgn * uy * e + ny); add(x + sgn * ux * e - nx, y + sgn * uy * e - ny);
+        }
+      }
+    } else {
+      const cx = s.c[0] * g, cy = s.c[1] * g;
+      for (let k = 0; k <= s.s; k++) {
+        const q = (s.a + k) * Q;
+        add(cx + (R + h) * Math.round(Math.cos(q)), cy + (R + h) * Math.round(Math.sin(q)));
+      }
+      if (s.s < 4) for (const [q, dir] of [[s.a * Q, -1], [(s.a + s.s) * Q, 1]]) {
+        const c = Math.round(Math.cos(q)), sn = Math.round(Math.sin(q));
+        const px = cx + R * c, py = cy + R * sn, tx = -sn * dir, ty = c * dir;
+        if (p.cap === "round") { add(px - h, py - h); add(px + h, py + h); }
+        else {
+          const e = p.cap === "square" ? h : 0;
+          add(px + c * h + tx * e, py + sn * h + ty * e); add(px - c * h + tx * e, py - sn * h + ty * e);
+        }
+      }
+    }
+  }
+  for (const poly of J.wedges) for (const [x, y] of poly) add(x * g, y * g);
+  return x0 === Infinity ? null : { x0, y0, x1, y1 };
+}
+function advanceOf(ch) {
+  if (ch === " ") return P().space * P().step;
+  if (!hasInk(ch)) return null;
+  const b = inkBox(allStrokes(ch));
+  return b ? (isMark(ch) ? 0 : b.x1 - b.x0 + P().spacing) : null;
+}
+function distSeg(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+  const t = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+function distStroke(p, s) {           // grid units
+  if (s.t === "line") return distSeg(p, s.a, s.b);
+  const r = P().radius, dx = p[0] - s.c[0], dy = p[1] - s.c[1];
+  let ang = Math.atan2(dy, dx) - s.a * Q;
+  ang = ((ang % (4 * Q)) + 4 * Q) % (4 * Q);
+  if (s.s >= 4 || ang <= s.s * Q) return Math.abs(Math.hypot(dx, dy) - r);
+  const [e0, e1] = arcEnds(s);
+  return Math.min(Math.hypot(p[0] - e0[0], p[1] - e0[1]), Math.hypot(p[0] - e1[0], p[1] - e1[1]));
+}
+// transforms on a stroke list, all mapping grid points to grid points
+function mapStroke(s, fp, fa) {      // fp: point map, fa: (a, s) -> new a, given CCW sweep preserved or reversed
+  if (s.t === "line") return { t: "line", a: fp(s.a), b: fp(s.b) };
+  return { t: "arc", c: fp(s.c), a: s.s >= 4 ? 0 : fa(s.a, s.s), s: s.s };
+}
+const mod4 = n => ((n % 4) + 4) % 4;
+function flipH(s, cx2) { return mapStroke(s, p => [cx2 - p[0], p[1]], (a, n) => mod4(2 - a - n)); }
+function flipV(s, cy2) { return mapStroke(s, p => [p[0], cy2 - p[1]], (a, n) => mod4(-a - n)); }
+function rot(s, c, dir) {           // dir +1 = ccw 90°
+  return mapStroke(s, p => dir > 0 ? [c[0] - (p[1] - c[1]), c[1] + (p[0] - c[0])]
+                                   : [c[0] + (p[1] - c[1]), c[1] - (p[0] - c[0])],
+                   (a) => mod4(a + dir));
+}
+function translate(s, dx, dy) { return mapStroke(s, p => [p[0] + dx, p[1] + dy], a => a); }
+function sameStroke(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+// ---------- history & persistence ----------
+function checkpoint() {
+  undoStack.push({ ch: cur, strokes: clone(strokes()), components: clone(comps(cur)) });
+  if (undoStack.length > 500) undoStack.shift();
+  redoStack.length = 0;
+}
+function undoRedo(from, to) {
+  const e = from.pop(); if (!e) return;
+  const gl = (font.glyphs[e.ch] ??= { strokes: [] });
+  to.push({ ch: e.ch, strokes: clone(gl.strokes || []), components: clone(gl.components || []) });
+  gl.strokes = e.strokes;
+  if (e.components) { if (e.components.length) gl.components = e.components; else delete gl.components; }
+  sel.clear();
+  if (e.ch !== cur) selectGlyph(e.ch); else changed();
+}
+let saveTimer = null, serverOK = null, pendingSave = false;
+function changed(opts = {}) {
+  if ($("pmode").value === "built") setPMode("live");
+  draw(); drawPreview(); updateCell(cur); updateInfo();
+  for (const ch of font.order) if (ch !== cur && usesGlyph(ch, cur)) updateCell(ch);
+  if (!opts.noSave) { clearTimeout(saveTimer); pendingSave = true; setStatus("unsaved…"); saveTimer = setTimeout(save, 400); }
+}
+function cleanFont() {
+  const f = clone(font);
+  for (const [k, gl] of Object.entries(f.glyphs)) {
+    if (gl.components && !gl.components.length) delete gl.components;
+    if (!gl.strokes?.length) { if (gl.components) delete gl.strokes; else delete f.glyphs[k]; }
+  }
+  return f;
+}
+let lastSynced = null;
+async function save() {
+  const f = cleanFont();
+  lastSynced = JSON.stringify(f); pendingSave = false;
+  localStorage.setItem("glyphEditorFont", JSON.stringify(f));
+  if (serverOK === false) return setStatus("saved in browser only", true);
+  try {
+    const r = await fetch("api/font", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    serverOK = true; setStatus("saved to font.json");
+  } catch (e) { setStatus("save failed: " + e.message + " (kept in browser)", true); }
+}
+function setStatus(t, err) { const s = $("status"); s.textContent = t; s.classList.toggle("err", !!err); }
+function migrate(f) {
+  const d = DEFAULT_FONT();
+  const had = f.params || {};
+  f.params = { ...d.params, ...had };
+  if (had.spacing == null) f.params.spacing = f.params.thickness;
+  f.glyphs ??= {};
+  f.order ??= d.order;
+  for (const ch of Object.keys(f.glyphs)) if (!f.order.includes(ch)) f.order.push(ch);
+  for (const gl of Object.values(f.glyphs)) gl.strokes ??= [];
+  f.reviewed ??= {};
+  f.family ??= d.family; f.version ??= d.version;
+  return f;
+}
+async function load() {
+  let f = null;
+  if (location.protocol.startsWith("http")) {
+    try { const r = await fetch("api/font", { cache: "no-store" }); if (r.ok) { serverOK = true; f = await r.json(); lastSynced = f ? JSON.stringify(f) : ""; } }
+    catch { serverOK = false; }
+  } else serverOK = false;
+  if (!f) { const ls = localStorage.getItem("glyphEditorFont"); if (ls) f = JSON.parse(ls); }
+  font = migrate(f || DEFAULT_FONT());
+  setStatus(serverOK ? "font.json loaded" : "no server: saving in browser", !serverOK);
+}
+
+// ---------- view ----------
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+let view = { s: 1, ox: 0, oy: 0 };   // screen = (gx*s + ox, -gy*s + oy) in CSS px, g = grid units
+let dpr = 1;
+const toScreen = (x, y) => [x * view.s + view.ox, -y * view.s + view.oy];
+const toGrid = (sx, sy) => [(sx - view.ox) / view.s, -(sy - view.oy) / view.s];
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  draw();
+}
+function fit() {
+  const r = cv.getBoundingClientRect(), p = P();
+  const b = inkBox(allStrokes(cur));
+  const g = p.step;
+  const top = Math.max(p.ascender, p.capHeight, b ? b.y1 / g : 0) + 3, bot = Math.min(p.descender, b ? b.y0 / g : 0) - 3;
+  const x0 = b ? Math.min(0, b.x0 / g) : 0, x1 = b ? Math.max(p.capHeight * 0.8, b.x1 / g) : p.capHeight * 0.8;
+  view.s = Math.min((r.height - 40) / (top - bot), (r.width - 80) / (x1 - x0 + 8));
+  view.ox = r.width / 2 - ((x0 + x1) / 2) * view.s;
+  view.oy = 20 + top * view.s;
+  draw();
+}
+
+// One glyph = one filled path: every stroke as a counter-clockwise outline (holes clockwise), plus the
+// corner fills, so overlapping pieces merge under the nonzero rule without hairline seams.
+// Mirrors stroke_contours() in build.py. Grid units, y up.
+function polyCCW(path, pts) {
+  let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; }
+  const ps = a < 0 ? [...pts].reverse() : pts;
+  path.moveTo(...ps[0]); for (const q of ps.slice(1)) path.lineTo(...q); path.closePath();
+}
+function strokeOutline(path, s, h, cap) {
+  if (s.t === "line") {
+    const [ax, ay] = s.a, [bx, by] = s.b, L = Math.hypot(bx - ax, by - ay);
+    if (L < 1e-9) {
+      if (cap === "round") { path.moveTo(ax + h, ay); path.arc(ax, ay, h, 0, 2 * Math.PI, false); path.closePath(); }
+      else polyCCW(path, [[ax - h, ay - h], [ax + h, ay - h], [ax + h, ay + h], [ax - h, ay + h]]);
+      return;
+    }
+    if (cap === "butt") return polyCCW(path, linePoly(s, h));
+    const ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy * h, ny = ux * h, th = Math.atan2(uy, ux);
+    const e = cap === "square" ? h : 0;
+    const a = [ax - ux * e, ay - uy * e], b = [bx + ux * e, by + uy * e];
+    path.moveTo(a[0] - nx, a[1] - ny); path.lineTo(b[0] - nx, b[1] - ny);
+    if (cap === "round") path.arc(b[0], b[1], h, th - Q, th + Q, false); else path.lineTo(b[0] + nx, b[1] + ny);
+    path.lineTo(a[0] + nx, a[1] + ny);
+    if (cap === "round") path.arc(a[0], a[1], h, th + Q, th + 3 * Q, false);
+    path.closePath(); return;
+  }
+  const r = P().radius, [cx, cy] = s.c, ro = r + h, ri = Math.max(0, r - h);
+  if (s.s >= 4) {
+    path.moveTo(cx + ro, cy); path.arc(cx, cy, ro, 0, 2 * Math.PI, false); path.closePath();
+    path.moveTo(cx + ri, cy); path.arc(cx, cy, ri, 2 * Math.PI, 0, true); path.closePath(); return;
+  }
+  const t0 = s.a * Q, t1 = (s.a + s.s) * Q;
+  const at = (rad, t) => [cx + rad * Math.cos(t), cy + rad * Math.sin(t)];
+  path.moveTo(...at(ro, t0)); path.arc(cx, cy, ro, t0, t1, false);
+  if (cap === "round") { const p1 = at(r, t1); path.arc(p1[0], p1[1], h, t1, t1 + Math.PI, false); }
+  else if (cap === "square") {
+    const tg = [Math.cos(t1 + Q) * h, Math.sin(t1 + Q) * h], o = at(ro, t1), i = at(ri, t1);
+    path.lineTo(o[0] + tg[0], o[1] + tg[1]); path.lineTo(i[0] + tg[0], i[1] + tg[1]);
+  }
+  path.lineTo(...at(ri, t1)); path.arc(cx, cy, ri, t1, t0, true);
+  if (cap === "round") { const p0 = at(r, t0); path.arc(p0[0], p0[1], h, t0 + Math.PI, t0 + 2 * Math.PI, false); }
+  else if (cap === "square") {
+    const tg = [Math.cos(t0 + Q) * h, Math.sin(t0 + Q) * h], o = at(ro, t0), i = at(ri, t0);
+    path.lineTo(i[0] - tg[0], i[1] - tg[1]); path.lineTo(o[0] - tg[0], o[1] - tg[1]);
+  }
+  path.closePath();
+}
+// only: indices to draw (selection overlay); joints are always worked out on the whole glyph
+function glyphPath(list, only = null) {
+  const p = P(), h = p.thickness / p.step / 2, path = new Path2D();
+  const J = p.cap === "butt" ? joints(list, h) : { wedges: [], clips: new Map(), squares: new Map() };
+  list.forEach((s, i) => {
+    if (only && !only.has(i)) return;
+    if (J.clips.has(i) || J.squares.has(i)) polyCCW(path, trimmedLinePoly(s, h, J.clips.get(i), J.squares.get(i)));
+    else strokeOutline(path, s, h, p.cap);
+  });
+  if (!only) for (const poly of J.wedges) polyCCW(path, poly);
+  return path;
+}
+// draw strokes in grid units with a transform already set (y up)
+function paintStrokes(c, list, color, only = null) {
+  if (!list.length || (only && !only.size)) return;
+  c.fillStyle = color;
+  c.fill(glyphPath(list, only), "nonzero");
+}
+function gridTransform(c) { c.setTransform(view.s * dpr, 0, 0, -view.s * dpr, view.ox * dpr, view.oy * dpr); }
+
+let hover = null;          // snapped grid point under cursor
+let drag = null;           // current interaction
+let ghost = [];            // strokes being drawn
+let hoverStroke = -1;
+function draw() {
+  const W = cv.width / dpr, H = cv.height / dpr, p = P();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const [gx0, gy1] = toGrid(0, 0), [gx1, gy0] = toGrid(W, H);
+  // grid dots
+  const every = view.s < 5 ? 4 : view.s < 9 ? 2 : 1;
+  const ds = Math.max(1.2, Math.min(2.4, view.s / 9)), r = p.radius;
+  for (let x = Math.ceil(gx0 / every) * every; x <= gx1; x += every)
+    for (let y = Math.ceil(gy0 / every) * every; y <= gy1; y += every) {
+      const [sx, sy] = toScreen(x, y);
+      const major = x % r === 0 && y % r === 0, d = major ? ds + 1.4 : ds;
+      ctx.fillStyle = major ? "#a6a296" : "#c4c0b5";
+      ctx.fillRect(sx - d / 2, sy - d / 2, d, d);
+    }
+  // metric lines
+  const metrics = [["baseline", 0], ["x-height", p.xHeight], ["cap", p.capHeight], ["ascender", p.ascender], ["descender", p.descender]];
+  const seen = {};
+  ctx.font = "11px system-ui, sans-serif"; ctx.textBaseline = "bottom";
+  for (const [name, y] of metrics) {
+    const [, sy] = toScreen(0, y);
+    ctx.strokeStyle = name === "baseline" ? "#9b978c" : "#d3cfc4"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, Math.round(sy) + .5); ctx.lineTo(W, Math.round(sy) + .5); ctx.stroke();
+    seen[y] = seen[y] ? seen[y] + " / " + name : name;
+  }
+  ctx.fillStyle = "#a9a59a";
+  for (const y in seen) { const [, sy] = toScreen(0, +y); ctx.fillText(seen[y], 10, sy - 2); }
+  // advance box (where neighbouring letters would sit)
+  const list = strokes(), base = componentStrokes(cur);
+  const b = inkBox([...base, ...list]);
+  if (b) {
+    const half = p.spacing / 2 / p.step;
+    for (const x of [b.x0 / p.step - half, b.x1 / p.step + half]) {
+      const [sx] = toScreen(x, 0);
+      ctx.strokeStyle = "rgba(217,72,15,.45)"; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(Math.round(sx) + .5, 0); ctx.lineTo(Math.round(sx) + .5, H); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  // ink
+  gridTransform(ctx);
+  paintStrokes(ctx, base, "#a9a59a");
+  paintStrokes(ctx, list, "#1b1b1b");
+  paintStrokes(ctx, list, "#1864ab", sel);
+  if (hoverStroke >= 0 && !sel.has(hoverStroke) && tool === "select" && !drag)
+    paintStrokes(ctx, list, "#454545", new Set([hoverStroke]));
+  if (ghost.length) paintStrokes(ctx, ghost, "rgba(217,72,15,.8)");
+  // skeleton overlay
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.lineWidth = 1;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    ctx.strokeStyle = sel.has(i) ? "rgba(255,255,255,.9)" : "rgba(255,255,255,.55)";
+    ctx.beginPath();
+    if (s.t === "line") { ctx.moveTo(...toScreen(...s.a)); ctx.lineTo(...toScreen(...s.b)); }
+    else { const [cx, cy] = toScreen(...s.c); ctx.arc(cx, cy, p.radius * view.s, -s.a * Q, -(s.a + s.s) * Q, true); }
+    ctx.stroke();
+  }
+  // handles for selection
+  if (tool === "select") for (const i of sel) {
+    const s = list[i]; if (!s) continue;
+    const pts = s.t === "line" ? [s.a, s.b] : [s.c];
+    for (const pt of pts) {
+      const [sx, sy] = toScreen(...pt);
+      ctx.fillStyle = "#fff"; ctx.strokeStyle = "#1864ab"; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (s.t === "arc") { ctx.moveTo(sx - 5, sy); ctx.lineTo(sx + 5, sy); ctx.moveTo(sx, sy - 5); ctx.lineTo(sx, sy + 5); ctx.stroke(); }
+      else { ctx.rect(sx - 4, sy - 4, 8, 8); ctx.fill(); ctx.stroke(); }
+    }
+  }
+  // arc tool: ghost circle around hovered centre
+  if (tool === "arc" && hover && (!drag || drag.kind === "arc")) {
+    const c = drag ? drag.c : hover;
+    const [cx, cy] = toScreen(...c);
+    ctx.strokeStyle = "rgba(217,72,15,.5)"; ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, p.radius * view.s, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(217,72,15,.9)"; ctx.fillRect(cx - 2.5, cy - 2.5, 5, 5);
+  }
+  if (tool === "line" && hover && !drag) {
+    const [sx, sy] = toScreen(...hover);
+    ctx.strokeStyle = "#d9480f"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 2 * Math.PI); ctx.stroke();
+  }
+  // marquee
+  if (drag && drag.kind === "box") {
+    const [ax, ay] = toScreen(...drag.p0), [bx, by] = toScreen(...drag.p1);
+    ctx.fillStyle = "rgba(25,113,194,.08)"; ctx.strokeStyle = "rgba(25,113,194,.6)"; ctx.lineWidth = 1;
+    ctx.fillRect(ax, ay, bx - ax, by - ay); ctx.strokeRect(ax + .5, ay + .5, bx - ax, by - ay);
+  }
+}
+
+// ---------- interaction ----------
+const snap = p => [Math.round(p[0]), Math.round(p[1])];
+function evGrid(e) { const r = cv.getBoundingClientRect(); return toGrid(e.clientX - r.left, e.clientY - r.top); }
+function hitStroke(p) {
+  const tol = P().thickness / P().step / 2 + 6 / view.s;
+  let best = -1, bd = Infinity;
+  strokes().forEach((s, i) => { const d = distStroke(p, s); if (d < tol && d < bd) { bd = d; best = i; } });
+  return best;
+}
+function constrain(a, b) {          // 0/45/90 degrees
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const adx = Math.abs(dx), ady = Math.abs(dy);
+  if (adx > 2 * ady) return [b[0], a[1]];
+  if (ady > 2 * adx) return [a[0], b[1]];
+  const m = Math.round((adx + ady) / 2);
+  return [a[0] + Math.sign(dx) * m, a[1] + Math.sign(dy) * m];
+}
+let spaceDown = false;
+cv.addEventListener("contextmenu", e => e.preventDefault());
+cv.addEventListener("pointerdown", e => {
+  cv.setPointerCapture(e.pointerId);
+  const g = evGrid(e), sp = snap(g);
+  if (e.button === 1 || (e.button === 0 && spaceDown)) {
+    drag = { kind: "pan", x: e.clientX, y: e.clientY, ox: view.ox, oy: view.oy }; return;
+  }
+  if (e.button === 2) {
+    const i = hitStroke(g);
+    if (i >= 0) { checkpoint(); strokes().splice(i, 1); sel.clear(); hoverStroke = -1; changed(); }
+    return;
+  }
+  if (e.button !== 0) return;
+  if (tool === "line") { drag = { kind: "line", a: sp }; ghost = [{ t: "line", a: sp, b: sp }]; }
+  else if (tool === "arc") { drag = { kind: "arc", c: sp, start: null, acc: 0, last: null }; }
+  else {
+    const list = strokes();
+    // endpoint handle of a selected line?
+    for (const i of sel) {
+      const s = list[i];
+      if (s && s.t === "line") for (const end of ["a", "b"]) {
+        const [hx, hy] = toScreen(...s[end]), r = cv.getBoundingClientRect();
+        if (Math.hypot(hx - (e.clientX - r.left), hy - (e.clientY - r.top)) < 8) {
+          checkpoint(); drag = { kind: "end", i, end }; return;
+        }
+      }
+    }
+    const i = hitStroke(g);
+    if (i >= 0) {
+      if (e.shiftKey) { sel.has(i) ? sel.delete(i) : sel.add(i); draw(); return; }
+      if (!sel.has(i)) { sel.clear(); sel.add(i); }
+      drag = { kind: "move", p0: sp, orig: clone(list), moved: false };
+    } else {
+      if (!e.shiftKey) sel.clear();
+      drag = { kind: "box", p0: g, p1: g, base: new Set(sel) };
+    }
+    draw();
+  }
+});
+cv.addEventListener("pointermove", e => {
+  const g = evGrid(e), sp = snap(g);
+  const prevHover = hover;
+  hover = sp;
+  const p = P();
+  if (!drag) {
+    const hs = tool === "select" ? hitStroke(g) : -1;
+    if (hs !== hoverStroke || !prevHover || prevHover[0] !== sp[0] || prevHover[1] !== sp[1]) { hoverStroke = hs; draw(); }
+    cv.style.cursor = spaceDown ? "grab" : tool === "select" ? (hs >= 0 ? "move" : "default") : "crosshair";
+    readout(`${sp[0]}, ${sp[1]}`);
+    return;
+  }
+  if (drag.kind === "pan") { view.ox = drag.ox + e.clientX - drag.x; view.oy = drag.oy + e.clientY - drag.y; draw(); return; }
+  if (drag.kind === "line") {
+    const b = e.shiftKey ? constrain(drag.a, sp) : sp;
+    ghost = [{ t: "line", a: drag.a, b }];
+    const L = Math.hypot(b[0] - drag.a[0], b[1] - drag.a[1]);
+    readout(`line ${drag.a} → ${b}   length ${+L.toFixed(3)} steps = ${Math.round(L * p.step)} u`);
+    draw(); return;
+  }
+  if (drag.kind === "arc") {
+    const dx = g[0] - drag.c[0], dy = g[1] - drag.c[1], dist = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    if (drag.start === null) {
+      if (dist < Math.min(0.5 * p.radius, 12 / view.s + 0.3)) { draw(); return; }
+      drag.start = ((Math.round(ang / Q) % 4) + 4) % 4; drag.last = ang;
+      drag.acc = ang - drag.start * Q;
+      drag.acc = Math.atan2(Math.sin(drag.acc), Math.cos(drag.acc));
+    } else {
+      let dA = ang - drag.last; dA = Math.atan2(Math.sin(dA), Math.cos(dA));
+      drag.acc += dA; drag.last = ang;
+    }
+    let n = Math.round(drag.acc / Q);
+    n = Math.max(-4, Math.min(4, n));
+    if (n === 0) n = drag.acc >= 0 ? 1 : -1;
+    const st = n > 0 ? { t: "arc", c: drag.c, a: drag.start, s: n } : { t: "arc", c: drag.c, a: mod4(drag.start + n), s: -n };
+    ghost = [st];
+    readout(`arc centre ${drag.c}   ${Math.abs(n) * 90}° ${n > 0 ? "ccw" : "cw"} from ${drag.start * 90}°`);
+    draw(); return;
+  }
+  if (drag.kind === "end") {
+    const s = strokes()[drag.i];
+    const other = drag.end === "a" ? s.b : s.a;
+    s[drag.end] = e.shiftKey ? constrain(other, sp) : sp;
+    const L = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+    readout(`length ${+L.toFixed(3)} steps = ${Math.round(L * p.step)} u`);
+    changed({ noSave: true }); return;
+  }
+  if (drag.kind === "move") {
+    const dx = sp[0] - drag.p0[0], dy = sp[1] - drag.p0[1];
+    if (!drag.moved && (dx || dy)) { undoStack.push({ ch: cur, strokes: clone(drag.orig) }); redoStack.length = 0; drag.moved = true; }
+    const list = strokes();
+    for (const i of sel) list[i] = translate(drag.orig[i], dx, dy);
+    readout(`move ${dx}, ${dy}`);
+    changed({ noSave: true }); return;
+  }
+  if (drag.kind === "box") {
+    drag.p1 = g;
+    const x0 = Math.min(drag.p0[0], g[0]), x1 = Math.max(drag.p0[0], g[0]);
+    const y0 = Math.min(drag.p0[1], g[1]), y1 = Math.max(drag.p0[1], g[1]);
+    sel = new Set(drag.base);
+    strokes().forEach((s, i) => {
+      if (boxHits(s, x0, y0, x1, y1)) sel.add(i);
+    });
+    draw();
+  }
+});
+function boxHits(s, x0, y0, x1, y1) {
+  const pts = [];
+  if (s.t === "line") for (let k = 0; k <= 16; k++) pts.push([s.a[0] + (s.b[0] - s.a[0]) * k / 16, s.a[1] + (s.b[1] - s.a[1]) * k / 16]);
+  else for (let k = 0; k <= 16 * s.s; k++) { const q = (s.a + k / 16) * Q; pts.push([s.c[0] + P().radius * Math.cos(q), s.c[1] + P().radius * Math.sin(q)]); }
+  return pts.some(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
+}
+function endDrag() {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.kind === "line" && ghost.length) {
+    checkpoint(); strokes().push(ghost[0]); ghost = []; changed();
+  } else if (d.kind === "arc") {
+    if (ghost.length) { checkpoint(); strokes().push(ghost[0]); ghost = []; changed(); } else draw();
+  } else if (d.kind === "end" || (d.kind === "move" && d.moved)) {
+    if (d.kind === "end") {
+      const s = strokes()[d.i];
+      if (sameStroke(undoStack.at(-1).strokes[d.i], s)) undoStack.pop();
+    }
+    dedupe(); changed();
+  } else draw();
+  ghost = [];
+}
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", () => { drag = null; ghost = []; draw(); });
+cv.addEventListener("pointerleave", () => { if (!drag) { hover = null; hoverStroke = -1; draw(); } });
+cv.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const [gx, gy] = toGrid(mx, my);
+  const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0018));
+  view.s = Math.max(2, Math.min(200, view.s * f));
+  view.ox = mx - gx * view.s; view.oy = my + gy * view.s;
+  draw();
+}, { passive: false });
+function dedupe() {                // drop exact duplicate strokes (e.g. after moving onto another)
+  const list = strokes(), seen = new Set(), keep = [];
+  const newSel = new Set();
+  list.forEach((s, i) => { const k = JSON.stringify(s); if (!seen.has(k)) { seen.add(k); if (sel.has(i)) newSel.add(keep.length); keep.push(s); } });
+  font.glyphs[cur].strokes = keep; sel = newSel;
+}
+function readout(t) { $("readout").textContent = t; }
+
+function selection() { return [...sel].sort((a, b) => a - b); }
+function selBoxGrid() {
+  const list = strokes(); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const i of sel) for (const [x, y] of keyPoints(list[i])) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return { x0, y0, x1, y1 };
+}
+function applyToSel(fn) {
+  if (!sel.size) { if (!strokes().length) return; strokes().forEach((_, i) => sel.add(i)); }
+  checkpoint();
+  const list = strokes(), b = selBoxGrid();
+  for (const i of sel) list[i] = fn(list[i], b);
+  dedupe(); changed();
+}
+const doFlipH = () => applyToSel((s, b) => flipH(s, b.x0 + b.x1));
+const doFlipV = () => applyToSel((s, b) => flipV(s, b.y0 + b.y1));
+const doRot = dir => applyToSel((s, b) => rot(s, [Math.round((b.x0 + b.x1) / 2), Math.round((b.y0 + b.y1) / 2)], dir));
+function setTool(t) {
+  tool = t;
+  document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
+  if (t !== "select") sel.clear();
+  draw();
+}
+document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+
+window.addEventListener("keydown", e => {
+  if (e.target.closest("input, textarea, select, dialog")) return;
+  const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+  if (k === " ") { spaceDown = true; cv.style.cursor = "grab"; e.preventDefault(); return; }
+  if (ctrl && k.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? undoRedo(redoStack, undoStack) : undoRedo(undoStack, redoStack); return; }
+  if (ctrl && k.toLowerCase() === "y") { e.preventDefault(); undoRedo(redoStack, undoStack); return; }
+  if (ctrl && k.toLowerCase() === "a") { e.preventDefault(); setTool("select"); strokes().forEach((_, i) => sel.add(i)); draw(); return; }
+  if (ctrl && k.toLowerCase() === "c") { clipboard = (sel.size ? selection() : strokes().map((_, i) => i)).map(i => clone(strokes()[i])); setStatus(`copied ${clipboard.length} stroke(s)`); return; }
+  if (ctrl && k.toLowerCase() === "x") { if (!sel.size) return; clipboard = selection().map(i => clone(strokes()[i])); deleteSel(); return; }
+  if (ctrl && k.toLowerCase() === "v") {
+    if (!clipboard.length) return;
+    checkpoint(); const list = strokes(); const n0 = list.length;
+    list.push(...clone(clipboard)); setTool("select"); sel = new Set(clipboard.map((_, j) => n0 + j)); dedupe(); changed(); return;
+  }
+  if (ctrl && k.toLowerCase() === "b") { e.preventDefault(); buildFont(); return; }
+  if (ctrl) return;
+  if (k === "Enter") { e.preventDefault(); if (e.shiftKey) setReviewed(cur, false); else approveAndNext(); return; }
+  if (k === "Tab") { e.preventDefault(); const o = font.order, i = o.indexOf(cur); selectGlyph(o[(i + (e.shiftKey ? -1 : 1) + o.length) % o.length]); return; }
+  if (k === "Escape") { if (drag) { drag = null; ghost = []; } sel.clear(); draw(); return; }
+  if (k === "v" || k === "V") return setTool("select");
+  if (k === "l" || k === "L") return setTool("line");
+  if (k === "a" || k === "A") return setTool("arc");
+  if (k === "0") return fit();
+  if (k === "f") return doFlipH();
+  if (k === "F") return doFlipV();
+  if (k === "r") return doRot(1);
+  if (k === "R") return doRot(-1);
+  if (k === "Delete" || k === "Backspace") { e.preventDefault(); return deleteSel(); }
+  const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+  if (arrows[k] && sel.size) {
+    e.preventDefault(); const [dx, dy] = arrows[k].map(v => v * (e.shiftKey ? 5 : 1));
+    checkpoint(); const list = strokes(); for (const i of sel) list[i] = translate(list[i], dx, dy); dedupe(); changed(); return;
+  }
+  const arcSel = selection().filter(i => strokes()[i].t === "arc");
+  if (arcSel.length && ["[", "]", "-", "=", "+"].includes(k)) {
+    checkpoint(); const list = strokes();
+    for (const i of arcSel) {
+      const s = list[i];
+      if (k === "[") s.a = mod4(s.a + 1);
+      if (k === "]") s.a = mod4(s.a - 1);
+      if (k === "-") s.s = Math.max(1, s.s - 1);
+      if (k === "=" || k === "+") s.s = Math.min(4, s.s + 1);
+    }
+    changed();
+  }
+});
+window.addEventListener("keyup", e => { if (e.key === " ") { spaceDown = false; cv.style.cursor = ""; } });
+function deleteSel() {
+  if (!sel.size) return;
+  checkpoint(); font.glyphs[cur].strokes = strokes().filter((_, i) => !sel.has(i)); sel.clear(); changed();
+}
+$("bUndo").onclick = () => undoRedo(undoStack, redoStack);
+$("bRedo").onclick = () => undoRedo(redoStack, undoStack);
+$("bFlipH").onclick = doFlipH; $("bFlipV").onclick = doFlipV; $("bRot").onclick = () => doRot(1);
+$("bClear").onclick = () => { if (!strokes().length) return; checkpoint(); font.glyphs[cur].strokes = []; sel.clear(); changed(); };
+
+// ---------- glyph list ----------
+const cells = {};
+function cellCanvasDraw(c, ch) {
+  const W = c.width, H = c.height, x = c.getContext("2d"), p = P();
+  x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H);
+  if (!hasInk(ch)) return false;
+  const list = allStrokes(ch), b = inkBox(list); if (!b) return false;
+  const top = Math.max(p.ascender, p.capHeight, b.y1 / p.step) + 1, bot = Math.min(p.descender, b.y0 / p.step) - 1;
+  const s = Math.min(H / (top - bot), (W - 6) / ((b.x1 - b.x0 + p.spacing) / p.step));
+  const cx = (b.x0 + b.x1) / 2 / p.step;
+  x.setTransform(s, 0, 0, -s, W / 2 - cx * s, top * s);
+  paintStrokes(x, list, "#1b1b1b");
+  return true;
+}
+function buildCells() {
+  const box = $("glyphs"); box.innerHTML = "";
+  for (const ch of font.order) {
+    const d = document.createElement("div"); d.className = "cell";
+    const c = document.createElement("canvas"); c.width = 80; c.height = 100;
+    const sp = document.createElement("span"); sp.textContent = glyphLabel(ch);
+    const rv = document.createElement("span"); rv.className = "rv";
+    rv.onclick = e => { e.stopPropagation(); setReviewed(ch, revState[ch] !== "ok"); };
+    d.append(c, sp, rv); d.title = `${ch}  U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+    d.onclick = () => selectGlyph(ch);
+    d.oncontextmenu = e => {
+      e.preventDefault();
+      if (hasInk(ch)) return setStatus("only empty glyphs can be removed from the list", true);
+      font.order = font.order.filter(c => c !== ch); delete font.glyphs[ch]; buildCells();
+      if (cur === ch) selectGlyph(font.order[0]); save();
+    };
+    box.append(d); cells[ch] = { d, c };
+    updateCell(ch);
+  }
+}
+function updateCell(ch) {
+  const cell = cells[ch]; if (!cell) return;
+  const has = cellCanvasDraw(cell.c, ch);
+  cell.d.classList.toggle("empty", !has);
+  cell.d.classList.toggle("cur", ch === cur);
+  const st = revState[ch] = reviewState(ch);
+  cell.d.classList.toggle("ok", st === "ok"); cell.d.classList.toggle("stale", st === "stale");
+  const rv = cell.d.querySelector(".rv");
+  rv.textContent = st === "ok" ? "✓" : st === "stale" ? "!" : "";
+  rv.title = st === "ok" ? "reviewed (click to undo)" : st === "stale" ? "changed since you approved it (click to approve again)" : "click to mark as reviewed";
+  cell.d.classList.toggle("hide", $("onlyOpen").checked && st === "ok" && ch !== cur);
+  updateRevBar();
+}
+function selectGlyph(ch) {
+  const prev = cur; cur = ch; sel.clear(); ghost = []; drag = null;
+  updateCell(prev); updateCell(ch);
+  cells[ch]?.d.scrollIntoView({ block: "nearest" });
+  updateInfo(); draw();
+}
+function usesGlyph(ch, target, depth = 0) {
+  return depth < 8 && comps(ch).some(c => c.g === target || usesGlyph(c.g, target, depth + 1));
+}
+const glyphLabel = ch => isMark(ch) ? "◌" + ch : ch;
+function updateComp() {
+  const box = $("comp"), list = comps(cur);
+  box.innerHTML = "";
+  const rr = document.createElement("div"); rr.id = "revrow";
+  const st = reviewState(cur);
+  const label = document.createElement("span"); label.className = "st " + st;
+  label.textContent = st === "ok" ? "✓ reviewed" : st === "stale" ? "changed since you approved it" : "not reviewed";
+  const b = document.createElement("button");
+  b.textContent = st === "ok" ? "Unapprove (Shift+Enter)" : "Approve (Enter)";
+  b.title = st === "ok" ? "Take the approval back" : "Mark as reviewed and go to the next unreviewed glyph";
+  b.onclick = () => st === "ok" ? setReviewed(cur, false) : approveAndNext();
+  rr.append(label, b); box.append(rr);
+  if (!list.length) return;
+  const head = document.createElement("div");
+  head.textContent = "built from " + list.map(c => glyphLabel(c.g)).join(" + ") + " (grey; your strokes go on top)";
+  const un = document.createElement("button"); un.textContent = "Unlink";
+  un.title = "Copy the parts into this glyph as its own strokes, so it no longer follows them";
+  un.onclick = () => {
+    checkpoint(); const gl = font.glyphs[cur];
+    gl.strokes = [...componentStrokes(cur), ...gl.strokes]; delete gl.components; sel.clear(); changed();
+  };
+  head.append(un); box.append(head);
+  list.forEach((c, i) => {
+    if (i === 0) return;
+    const row = document.createElement("div"); row.className = "row";
+    row.append(`${glyphLabel(c.g)}  x `);
+    const ix = document.createElement("input"); ix.type = "number"; ix.step = "0.5"; ix.placeholder = "auto";
+    ix.value = c.dx ?? ""; ix.title = "grid steps; empty = centred automatically";
+    const iy = document.createElement("input"); iy.type = "number"; iy.step = "0.5"; iy.value = c.dy || 0;
+    const upd = () => {
+      checkpoint();
+      if (ix.value === "") delete c.dx; else c.dx = +ix.value;
+      c.dy = +iy.value || 0; if (!c.dy) delete c.dy;
+      changed();
+    };
+    ix.onchange = upd; iy.onchange = upd;
+    row.append(ix, "  y ", iy); box.append(row);
+  });
+}
+function approveAndNext() {
+  setReviewed(cur, true);
+  const nx = nextOpen(cur);
+  if (nx && nx !== cur) { selectGlyph(nx); fit(); }
+  else setStatus("every glyph is reviewed");
+}
+function updateInfo() {
+  updateComp();
+  const adv = advanceOf(cur);
+  $("info").innerHTML = `<b></b>U+${cur.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")} · ${strokes().length} strokes` +
+    (adv ? ` · advance ${Math.round(adv)}` : "");
+  $("info").querySelector("b").textContent = glyphLabel(cur);
+}
+function addChars() {
+  const v = [...$("addIn").value].filter(c => c.trim() && !font.order.includes(c));
+  const uniq = [...new Set(v)];
+  if (!uniq.length) return;
+  font.order.push(...uniq); $("addIn").value = ""; buildCells(); selectGlyph(uniq[0]); save();
+}
+$("addBtn").onclick = addChars;
+$("onlyOpen").checked = localStorage.getItem("glyphEditorOnlyOpen") === "1";
+$("onlyOpen").onchange = () => {
+  localStorage.setItem("glyphEditorOnlyOpen", $("onlyOpen").checked ? "1" : "0");
+  for (const ch of font.order) updateCell(ch);
+};
+$("addIn").addEventListener("keydown", e => { if (e.key === "Enter") addChars(); });
+$("family").addEventListener("input", () => { font.family = $("family").value; clearTimeout(saveTimer); pendingSave = true; saveTimer = setTimeout(save, 600); });
+
+// ---------- preview ----------
+const pv = $("pv"), pctx = pv.getContext("2d");
+function drawPreview() {
+  const p = P(), size = +$("psize").value, k = size / 1000;     // px per font unit
+  const wrapW = $("pwrap").clientWidth;
+  const lines = $("ptext").value.split("\n");
+  // same top as the font's line spacing in build.py: room for accents above capitals
+  const topU = Math.max(p.ascender * p.step + p.thickness / 2, (Math.max(p.ascender, p.capHeight) + p.ascender - p.xHeight) * p.step);
+  const lineH = (topU - p.descender * p.step) * k + p.thickness * k + size * 0.25;
+  const pad = 14;
+  // measure
+  let maxW = 0;
+  const lay = lines.map(line => {
+    let x = 0; const items = [];
+    for (const ch of line) {
+      const adv = advanceOf(ch);
+      if (adv == null) { items.push({ ch, x, missing: true }); x += p.space * p.step; continue; }
+      items.push({ ch, x }); x += adv;
+    }
+    maxW = Math.max(maxW, x); return items;
+  });
+  const cssW = Math.max(wrapW, maxW * k + pad * 2), cssH = lines.length * lineH + pad + 4;
+  pv.style.width = cssW + "px"; pv.style.height = cssH + "px";
+  pv.width = Math.round(cssW * dpr); pv.height = Math.round(cssH * dpr);
+  pctx.setTransform(dpr, 0, 0, dpr, 0, 0); pctx.clearRect(0, 0, cssW, cssH);
+  lay.forEach((items, li) => {
+    const base = pad + li * lineH + topU * k;
+    for (const it of items) {
+      if (it.missing) {
+        pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        pctx.fillStyle = "#e9e6de";
+        pctx.fillRect(pad + it.x * k + 1, base - p.xHeight * p.step * k, p.space * p.step * k - 2, p.xHeight * p.step * k);
+        continue;
+      }
+      if (it.ch === " ") continue;
+      const list = allStrokes(it.ch), b = inkBox(list);
+      if (!b) continue;
+      const ox = pad + (isMark(it.ch) ? it.x - (advanceOf("o") || 500) / 2 - (b.x0 + b.x1) / 2 : it.x + p.spacing / 2 - b.x0) * k;
+      const s = p.step * k;
+      pctx.setTransform(s * dpr, 0, 0, -s * dpr, ox * dpr, base * dpr);
+      paintStrokes(pctx, list, "#1b1b1b");
+    }
+  });
+}
+$("ptext").addEventListener("input", () => {
+  localStorage.setItem("glyphEditorPreview", $("ptext").value); drawPreview();
+  if (builtFace) $("compiled").textContent = $("ptext").value;
+});
+document.addEventListener("click", e => { const b = e.target.closest("header button"); if (b) b.blur(); });
+$("psize").addEventListener("input", () => { drawPreview(); $("compiled").style.fontSize = $("psize").value + "px"; });
+
+// ---------- build ----------
+function setPMode(m) {
+  if (m === "built" && !builtFace) { m = "live"; setStatus("build the font first (Ctrl+B)"); }
+  $("pmode").value = m; $("pwrap").classList.toggle("built", m === "built");
+}
+$("pmode").onchange = () => setPMode($("pmode").value);
+let builtFace = null;
+async function buildFont() {
+  if (serverOK === false) return setStatus("building needs the server (python3 serve.py)", true);
+  clearTimeout(saveTimer); await save();
+  setStatus("building…");
+  try {
+    const r = await fetch("api/build", { method: "POST" });
+    const res = await r.json();
+    if (!res.ok) throw new Error(res.error);
+    const face = new FontFace("BuiltFont", `url(build/${res.psName}.woff2?${Date.now()})`);
+    await face.load();
+    if (builtFace) document.fonts.delete(builtFace);
+    document.fonts.add(face); builtFace = face;
+    const c = $("compiled");
+    c.style.fontFamily = "BuiltFont"; c.style.fontSize = $("psize").value + "px";
+    c.textContent = $("ptext").value;
+    c.title = "compiled font: build/" + res.files.join(", build/");
+    setPMode("built");
+    setStatus(`built ${res.glyphs} glyphs → build/${res.psName}.otf / .ttf / .woff2` + (res.warnings.length ? " · " + res.warnings.join("; ") : ""));
+  } catch (e) { setStatus("build failed: " + e.message, true); }
+}
+$("bBuild").onclick = buildFont;
+
+// ---------- settings ----------
+const SKEYS = ["step", "radius", "thickness", "cap", "ascender", "capHeight", "xHeight", "descender", "space", "spacing"];
+function settingsNotes() {
+  const st = +$("s_step").value, r = +$("s_radius").value, t = +$("s_thickness").value;
+  $("n_radius").textContent = `grid steps = ${r * st} units`;
+  $("n_thick").textContent = `units = ${+(t / st).toFixed(2)} steps`;
+  const sp = +$("s_spacing").value;
+  $("n_spacing").textContent = `units between letters = ${+(sp / t).toFixed(2)} × thickness`;
+  $("s_warn").textContent = t >= 2 * r * st ? "Thickness must be smaller than the circle diameter." : "";
+  $("s_ok").disabled = !!$("s_warn").textContent;
+}
+$("bSettings").onclick = () => {
+  for (const k of SKEYS) $("s_" + k).value = P()[k];
+  settingsNotes(); $("dlg").showModal();
+};
+$("dlg").addEventListener("input", settingsNotes);
+$("s_cancel").onclick = () => $("dlg").close();
+$("s_ok").onclick = () => {
+  for (const k of SKEYS) { const v = $("s_" + k).value; P()[k] = k === "cap" ? v : Number(v); }
+  $("dlg").close(); buildCells(); fit(); changed();
+};
+
+// ---------- import / export ----------
+$("bExport").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(cleanFont(), null, 1)], { type: "application/json" }));
+  a.download = "font.json"; a.click(); URL.revokeObjectURL(a.href);
+};
+$("bImport").onclick = () => $("fileIn").click();
+$("fileIn").onchange = async () => {
+  const f = $("fileIn").files[0]; if (!f) return;
+  try {
+    const data = migrate(JSON.parse(await f.text()));
+    if (!confirm(`Replace the current font with ${f.name}? (The server keeps one backup: font.json.bak)`)) return;
+    font = data; undoStack.length = redoStack.length = 0; init(); save();
+  } catch (e) { setStatus("could not read file: " + e.message, true); }
+  $("fileIn").value = "";
+};
+
+// font.json changed by something else (e.g. a script): reload it when nothing is pending here
+async function syncFromDisk() {
+  if (!serverOK || drag || pendingSave || document.hidden) return;
+  try {
+    const r = await fetch("api/font", { cache: "no-store" }); if (!r.ok) return;
+    const f = await r.json(); if (!f) return;
+    const txt = JSON.stringify(f);
+    if (lastSynced !== null && txt !== lastSynced && !pendingSave) {
+      lastSynced = txt; font = migrate(f); undoStack.length = redoStack.length = 0; init();
+      setStatus("reloaded font.json (changed on disk)");
+    } else lastSynced = txt;
+  } catch {}
+}
+window.addEventListener("focus", syncFromDisk);
+setInterval(syncFromDisk, 3000);
+
+// ---------- start ----------
+function init() {
+  $("family").value = font.family;
+  if (!font.order.includes(cur)) cur = font.order[0];
+  buildCells(); selectGlyph(cur); resize(); fit(); drawPreview();
+}
+window.addEventListener("resize", () => { resize(); drawPreview(); });
+(async () => {
+  await load();
+  $("ptext").value = localStorage.getItem("glyphEditorPreview") ?? "Hamburgefonstiv\nThe quick brown fox jumps over the lazy dog 0123456789";
+  setTool("line");
+  init();
+})();
+</script>
+</body>
+</html>
